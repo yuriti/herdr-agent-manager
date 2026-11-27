@@ -16,6 +16,7 @@
   amctl mcp-probe --ref mcp/ID --provider p --scope ... [--path P]   reachability + tools
   amctl login-argv --provider p --name N [--logout]
   amctl launch --provider p --cwd P [--session T]              argv with session-scope overrides
+  amctl sessions [--hours H] [--limit N]              recent resumable sessions
   amctl usage --terminal T                                      footer statistics for one terminal (+ subscription limits)
   amctl limits                                                  Claude / Codex 5-hour and weekly limits
   amctl limits-setup                                            let Claude report limits (statusLine, only if unset)
@@ -373,6 +374,7 @@ def main(argv=None):
     p.add_argument("--session")
     p = sub.add_parser("session"); p.add_argument("--terminal", required=True); p.add_argument("--ref")
     p.add_argument("--state"); p.add_argument("--clear", action="store_true")
+    p = sub.add_parser("sessions"); p.add_argument("--hours", type=float, default=72); p.add_argument("--limit", type=int, default=40)
     p = sub.add_parser("usage"); p.add_argument("--terminal", required=True)
     sub.add_parser("limits")
     sub.add_parser("limits-setup")
@@ -441,6 +443,9 @@ def main(argv=None):
             set_component_state(data, args.ref, args.state)
         path.write_text(json.dumps(data))
         out({"ok": True, "session": data})
+    elif args.cmd == "sessions":
+        from am.sessions import list_sessions
+        out(list_sessions(args.hours, args.limit))
     elif args.cmd == "usage":
         from am.usage import for_terminal
         info = json.loads(subprocess.run([os.path.expanduser("~/.local/bin/hc"), "get", args.terminal, "--json"],
