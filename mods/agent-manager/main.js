@@ -18,16 +18,57 @@ function remember(key, value) {
   return null;
 }
 
+// Synthetic records for screenshots. Demo mode never consults local configuration.
+function demoData() {
+  const records = [
+    ["mcp", "github", "GitHub", "Repository tools", { url: "https://api.githubcopilot.com/mcp/" }],
+    ["mcp", "linear", "Linear", "Issue tracking", { url: "https://mcp.linear.app/mcp" }],
+    ["mcp", "sentry", "Sentry", "Error monitoring", { url: "https://mcp.sentry.dev/mcp" }, "error"],
+    ["mcp", "playwright", "Playwright", "Browser automation", { command: "npx", args: ["@playwright/mcp"] }],
+    ["mcp", "postgres", "Postgres", "Local database tools", { command: "npx", args: ["-y", "@modelcontextprotocol/server-postgres", "postgresql://localhost:5432/acme"] }],
+    ["mcp", "filesystem", "Filesystem", "Workspace files", { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "~/code/acme-api"] }, "disabled"],
+    ["skills", "review", "Code review", "Review changes for bugs and regressions", { instructions: "Review the changes and report actionable findings." }],
+    ["skills", "tests", "Test writer", "Add focused tests", { instructions: "Cover important behavior and edge cases." }],
+    ["skills", "release", "Release notes", "Summarize changes for a release", { instructions: "Write concise release notes." }],
+    ["agents", "reviewer", "Reviewer", "Reviews pull requests", { model: "default", instructions: "Review code for correctness." }],
+    ["agents", "researcher", "Researcher", "Explores implementation options", { model: "default", instructions: "Research the task and report findings." }],
+    ["hooks", "format", "Format on save", "Formats changed files", { event: "PostToolUse", matcher: "Edit", handler: { command: "npm run format" } }],
+    ["hooks", "test", "Run tests", "Checks changes before completion", { event: "Stop", handler: { command: "npm test" } }],
+    ["rules", "style", "Code style", "Keep changes focused and readable", { text: "Follow the existing project conventions." }],
+    ["rules", "testing", "Testing", "Cover behavior with focused tests", { text: "Add tests for behavior changes." }],
+    ["plugins", "typescript", "TypeScript tools", "Language support", { plugin: "typescript" }],
+    ["plugins", "security", "Security review", "Checks common security issues", { plugin: "security" }],
+    ["permissions", "tests", "Run tests", "Allow the test suite", { rule: "Bash(npm test)" }],
+    ["permissions", "git", "Git status", "Allow read-only git status", { rule: "Bash(git status:*)" }],
+  ];
+  const components = records.map(([kind, id, name, description, entry, state]) => {
+    const desired = state === "disabled" ? "disabled" : "enabled";
+    const agent = () => ({ state: state ?? "applied", desired, target: { scope: "global" }, ops: [], tracked: [],
+      issues: state === "error" ? [{ level: "error", message: "Connection failed; check the server configuration." }] : [],
+      before: { entry, enabled: desired === "enabled" }, after: { entry } });
+    return { kind, id, ref: `${kind}/${id}`, name, description, source: { type: "demo" },
+      effective: { state: desired, origin: "global", trail: [{ scope: "global", state: desired, providers: {} }] },
+      agents: { claude: agent(), codex: agent() } };
+  });
+  return { components, profiles: [
+    { id: "web", name: "Web development", description: "Browser and repository tools", components: { "mcp/github": "enabled", "mcp/playwright": "enabled", "skills/review": "enabled" } },
+    { id: "backend", name: "Backend", description: "API and database workflow", components: { "mcp/postgres": "enabled", "skills/tests": "enabled", "rules/testing": "enabled" } },
+  ], agents: { claude: { installed: true, version: "2.1.0", path: "claude" }, codex: { installed: true, version: "0.170.0", path: "codex" } },
+  project: { profiles: ["backend"], worktrees: {} }, summary: { pending: 0, error: 1 }, revision: 12 };
+}
+
 export default class AgentManager extends View {
   init(_props, cx) {
-    this.userHome = home();
-    this.tab = remember("am.tab") || "mcp";
-    this.scope = { kind: remember("am.scope") || "global", project: null, worktree: null };
+    this.demo = Boolean(props()?.demo ?? _props?.demo);
+    this.userHome = this.demo ? "/home/demo" : home();
+    this.tab = this.demo ? "mcp" : remember("am.tab") || "mcp";
+    this.scope = this.demo ? { kind: "project", project: "/home/demo/code/acme-api", worktree: null }
+      : { kind: remember("am.scope") || "global", project: null, worktree: null };
     this.filter = "all";
     this.status = null;
     this.error = null;
     this.busy = null;          // what's running now ("Loading", "Applying", ...)
-    this.selected = props()?.select ?? null;   // ref, e.g. "mcp/posthog"
+    this.selected = this.demo ? null : props()?.select ?? null;   // ref, e.g. "mcp/posthog"
     if (this.selected) this.tab = this.selected.split("/")[0];
     this.transient = {};       // ref|provider -> applying/connecting/authenticating
     this.preview = null;       // plan shown before apply
@@ -39,10 +80,12 @@ export default class AgentManager extends View {
     this.externalChange = false;
     this.picking = false;      // the project picker is open
     this.knownProjects = [];
-    const f = focused();
-    this.context = { cwd: props()?.cwd || f?.cwd || this.userHome, space: props()?.space ?? spaces().find((s) => s.id === f?.space)?.name ?? null };
+    const f = this.demo ? null : focused();
+    this.context = this.demo ? { cwd: "/home/demo/code/acme-api", space: "acme-api" }
+      : { cwd: props()?.cwd || f?.cwd || this.userHome, space: props()?.space ?? spaces().find((s) => s.id === f?.space)?.name ?? null };
     this.search = InputState.new({ placeholder: "Search…" });
     this.search.on("change", (_e, cx) => cx.notify());
+    if (this.demo) { this.status = demoData(); return; }
     if (checking()) return;
     this.locate(cx);
     // External changes: agents and people edit these files too.
@@ -67,6 +110,7 @@ export default class AgentManager extends View {
   // Projects to pick from: each local space (where its shown tab's first terminal is now),
   // then projects the registry already knows.
   candidates() {
+    if (this.demo) return [{ space: "acme-api", cwd: "/home/demo/code/acme-api", active: true }];
     const seen = new Set();
     const items = [];
     for (const s of spaces()) {
@@ -89,7 +133,7 @@ export default class AgentManager extends View {
     this.preview = null;
     this.editing = null;
     cx.notify();
-    if (!this.picking) return;
+    if (!this.picking || this.demo) return;
     cx.spawn(async (cx) => {
       try { this.knownProjects = await amctl(["projects"]); } catch {}
       cx.notify();
@@ -97,6 +141,7 @@ export default class AgentManager extends View {
   }
 
   choose(cx, cwd, space) {
+    if (this.demo) { this.picking = false; cx.notify(); return; }
     this.context = { cwd, space };
     this.picking = false;
     if (this.scope.kind === "global") { this.scope.kind = "project"; remember("am.scope", "project"); }
@@ -105,6 +150,7 @@ export default class AgentManager extends View {
   }
 
   pickOther(cx) {
+    if (this.demo) return this.demoNotice();
     cx.spawn(async (cx) => {
       const folder = await pickFolder({ prompt: "Use this folder" }).catch(() => null);
       if (folder) this.choose(cx, folder, null);
@@ -113,6 +159,7 @@ export default class AgentManager extends View {
   }
 
   refresh(cx, quiet = false) {
+    if (this.demo) { if (!quiet) this.demoNotice(); return; }
     if (!quiet) this.busy = "Loading";
     cx.notify();
     cx.spawn(async (cx) => {
@@ -142,7 +189,10 @@ export default class AgentManager extends View {
     });
   }
 
+  demoNotice() { notify({ title: "demo", level: "info" }); }
+
   act(cx, label, work, after = true) {
+    if (this.demo) return this.demoNotice();
     if (this.busy) return;
     this.busy = label;
     cx.notify();
@@ -232,6 +282,7 @@ export default class AgentManager extends View {
   }
 
   checkMcp(cx) {
+    if (this.demo) return this.demoNotice();
     for (const c of this.status?.components ?? []) if (c.kind === "mcp") for (const p of Object.keys(c.agents)) this.transient[`${c.ref}|${p}`] = "connecting";
     this.act(cx, "Checking MCP", async () => {
       await amctl(["mcp-check", ...scopeArgs(this.scope)], 180000);
@@ -240,6 +291,7 @@ export default class AgentManager extends View {
   }
 
   probeOne(cx, c, provider) {
+    if (this.demo) return this.demoNotice();
     const key = `${c.ref}|${provider}`;
     this.transient[key] = "connecting";
     this.act(cx, "Probing", async () => {
@@ -302,6 +354,7 @@ export default class AgentManager extends View {
   }
 
   attachProfile(cx, id, attach) {
+    if (this.demo) return this.demoNotice();
     if (this.scope.kind === "global") {
       this.error = "Attach profiles to a project or worktree";
       return cx.notify();
@@ -382,7 +435,7 @@ export default class AgentManager extends View {
         .when(Boolean(props()?.overlay), (el) => el.child(div().id("am-close").p(4).rounded(5).cursor_pointer().text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child(svg(ICON("x")).size(14)))))
       .child(h_flex().gap(10).items_center()
-        .child(this.segmented(t, "am-scope", scopeOptions, this.scope.kind, (cx, k) => { this.scope.kind = k; remember("am.scope", k); this.preview = null; this.refresh(cx); }))
+        .child(this.segmented(t, "am-scope", scopeOptions, this.scope.kind, (cx, k) => { this.scope.kind = k; if (!this.demo) remember("am.scope", k); this.preview = null; if (!this.demo) this.refresh(cx); else cx.notify(); }))
         .child(h_flex().id("am-picker").min_w(0).h(26).px(8).gap(6).items_center().rounded(6).cursor_pointer()
           .border(1).border_color(this.picking ? t.accent : t.border).hover((s) => s.bg(t.hover))
           .tooltip("Choose the space / project to configure")
@@ -408,7 +461,7 @@ export default class AgentManager extends View {
       .children(KINDS.map(([k, label]) => h_flex().id(`tab-${k}`).h(28).px(10).gap(6).items_center().rounded(6).text_size(12.5)
         .when(this.tab === k, (el) => el.bg(t.selected).text_color(t.foreground))
         .when(this.tab !== k, (el) => el.text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => {
-          this.tab = k; remember("am.tab", k); this.selected = null; this.editing = null; cx.notify(); }))
+          this.tab = k; if (!this.demo) remember("am.tab", k); this.selected = null; this.editing = null; cx.notify(); }))
         .child(label).child(div().text_size(10.5).text_color(t.dim).child(String(counts[k] ?? 0)))))
       .child(div().flex_1())
       .child(div().w(180).h(26).px(8).flex().items_center().rounded(6).border(1).border_color(t.input).bg(t.background)
@@ -534,7 +587,8 @@ export default class AgentManager extends View {
       .children(list.map((p) => {
         const on = attached.includes(p.id);
         const count = Object.keys(p.components ?? {}).length;
-        return h_flex().id(`profile-${p.id}`).h(48).px(12).gap(10).items_center().rounded(7).hover((s) => s.bg(t.hover))
+        return h_flex().id(`profile-${p.id}`).h(48).px(12).gap(10).items_center().rounded(7).cursor_pointer().hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => { if (this.demo) { this.selected = `profiles/${p.id}`; cx.notify(); } })
           .child(v_flex().flex_1().min_w(0)
             .child(div().text_size(13).text_color(t.foreground).child(p.name || p.id))
             .child(div().truncate().text_size(11.5).text_color(t.dim).child(`${count} component${count === 1 ? "" : "s"}${p.description ? " · " + p.description : ""}`)))
@@ -608,7 +662,11 @@ export default class AgentManager extends View {
     const t = theme();
     const list = this.tab === "profiles" ? [] : this.components();
     const current = list.find((c) => c.ref === this.selected) ?? (this.status?.components ?? []).find((c) => c.ref === this.selected);
-    const right = this.picking ? this.pickerPanel(t) : this.editing ? this.editor(t) : this.preview ? this.previewPanel(t) : current ? this.detail(t, current)
+    const profile = this.demo && this.tab === "profiles" ? (this.status?.profiles ?? []).find((p) => `profiles/${p.id}` === this.selected) : null;
+    const right = this.picking ? this.pickerPanel(t) : this.editing ? this.editor(t) : this.preview ? this.previewPanel(t) : current ? this.detail(t, current) : profile ? v_flex().size_full().p(16).gap(10)
+        .child(div().text_size(14).font_semibold().text_color(t.foreground).child(profile.name))
+        .child(div().text_size(12).text_color(t.muted).child(profile.description))
+        .children(Object.entries(profile.components).map(([ref, state]) => div().text_size(12).text_color(t.foreground).child(`${ref} · ${state}`)))
       : v_flex().size_full().items_center().justify_center().gap(6).text_size(12).text_color(t.dim)
         .child(this.status && !(this.status.components ?? []).length ? "The registry is empty. Import reads your current Claude Code and Codex setup." : "Select a component");
     return v_flex().id("agent-manager").size_full().bg(t.popover).text_color(t.foreground)

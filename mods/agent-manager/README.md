@@ -22,6 +22,11 @@ Data comes from `amctl active --cwd`, refreshed on focus change and every 10 s w
 In Agent Manager the "Space · folder" button chooses which project to configure: local spaces
 (where their shown tab's terminal is), projects the registry already knows, or any folder.
 
+## Demo mode
+
+Set layout or tab props to `{ "demo": true }` for screenshots. Demo mode shows
+made-up data and changes nothing in your configuration.
+
 ## Installation
 
 Requirements: Herdr Desktop with herdr-core (`hc`), Python 3.11+ (`tomllib`;
