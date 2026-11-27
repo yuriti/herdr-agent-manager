@@ -63,6 +63,7 @@ export default class AgentSessions extends View {
     this.sessions = null;
     this.error = null;
     this.showRunning = false;
+    this.showHelpers = false;   // helper sessions on their own (accepted and removed ones)
     this.busy = {};            // id -> "Resuming…"
     this.load(cx);
   }
@@ -145,7 +146,7 @@ export default class AgentSessions extends View {
     return h_flex().id(`s-${s.id}`).px(12).py(9).gap(12).items_center().rounded(8).hover((st) => st.bg(t.hover))
       .child(div().size(8).rounded(4).flex_none().bg(s.running ? t.working : s.agent === "codex" ? t.ansi4 : t.accent))
       .child(v_flex().flex_1().min_w(0).gap(3)
-        .child(div().truncate().text_color(t.foreground).child(s.title || s.first_prompt || s.id))
+        .child(div().truncate().text_color(t.foreground).child(`${s.helper ? `helper ${s.helper.name} · ` : ""}${s.title || s.first_prompt || s.id}`))
         .child(div().truncate().text_size(12).text_color(t.dim).child(meta.join(" · ")))
         .when(helpers.length > 0, (el) => el.child(div().truncate().text_size(12).text_color(t.muted)
           .child(`with ${helpers.length} helper${helpers.length > 1 ? "s" : ""}: ${helpers.map((h) => `${h.name} (${AGENT[h.agent] ?? h.agent})`).join(", ")}`))))
@@ -160,11 +161,12 @@ export default class AgentSessions extends View {
   render(cx) {
     const t = theme();
     const all = this.sessions ?? [];
-    const shown = all.filter((s) => this.showRunning || !s.running);
+    const shown = all.filter((s) => (this.showRunning || !s.running) && (this.showHelpers || !s.helper));
     return v_flex().size_full().bg(t.background).text_color(t.foreground).text_size(13)
       .child(h_flex().px(16).py(12).gap(10).items_center().border_b(1).border_color(t.border)
         .child(div().text_size(15).child("Recent sessions"))
         .child(div().flex_1().text_size(12).text_color(t.dim).child("Closed Claude Code and Codex sessions from the last 7 days. Resume continues with the full context."))
+        .child(this.button(t, "sessions-helpers", this.showHelpers ? "Hide helpers" : "Show helpers", (cx) => { this.showHelpers = !this.showHelpers; cx.notify(); }, { tooltip: "Helper sessions started with hc-delegate, listed on their own" }))
         .child(this.button(t, "sessions-running", this.showRunning ? "Hide running" : "Show running", (cx) => { this.showRunning = !this.showRunning; cx.notify(); }))
         .child(this.button(t, "sessions-refresh", "Refresh", (cx) => this.load(cx))))
       .child(v_flex().id("sessions-list").flex_1().min_h(0).overflow_y_scroll().p(8).gap(2)
