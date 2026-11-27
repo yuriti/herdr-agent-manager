@@ -11,7 +11,7 @@ Agent Manager is a [Herdr](https://herdr.dev) mod with two parts:
 - **Agent Manager** (`mods/agent-manager`): a dialog that keeps one registry of agent settings and applies it to Claude Code and Codex at the Global, Profile, Project, Worktree and Session scopes. It shows what is applied, what is pending and what conflicts, and it never edits an agent's config without a preview.
 - **Active config** (`mods/agent-active`): a sidebar block that shows what is on for the project of the focused terminal. Clicking a row opens Agent Manager on that item.
 
-The detailed documentation (architecture, safety rules, per-agent support table, limitations) is in [mods/agent-manager/README.md](mods/agent-manager/README.md).
+The mod recipe for the Herdr gallery is in [RECIPE.md](RECIPE.md). The detailed documentation (architecture, safety rules, per-agent support table, limitations) is in [mods/agent-manager/README.md](mods/agent-manager/README.md).
 
 The footer strip under each agent terminal (tokens, context, push-to-talk) is a separate mod in a separate repository (`agent-footer`). Agent Manager works without it. Where the detailed docs mention the footer, it is optional.
 
