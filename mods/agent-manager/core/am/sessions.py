@@ -134,6 +134,22 @@ def _running():
     return result
 
 
+SESSION_ARG = re.compile(r'(?:--session-id[ =]|--resume[ =]|\bresume )([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', re.I)
+
+
+def _argv_sessions():
+    """Session ids named in live claude/codex command lines (background jobs, terminals outside Herdr)."""
+    try:
+        proc = subprocess.run(['ps', '-axo', 'command='], capture_output=True, text=True, timeout=3, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    found = set()
+    for line in proc.stdout.splitlines():
+        if 'claude' in line or 'codex' in line:
+            found.update(m.lower() for m in SESSION_ARG.findall(line))
+    return found
+
+
 def _journal():
     path = Path(os.environ.get('HC_DELEGATE_HOME') or Path.home() / '.config/herdr-delegate') / 'costs.jsonl'
     try:
@@ -195,7 +211,7 @@ def list_sessions(hours=72, limit=40):
         atomic_write(cache_path, json.dumps(new_cache, ensure_ascii=False), mode=0o600)
     except OSError:
         pass
-    names, running, journal = _names(), _running(), _journal()
+    names, running, journal, live_args = _names(), _running(), _journal(), _argv_sessions()
     by_id = {r['session']: r for r in journal}
     for row in sessions:
         sid, cwd, agent = row['id'], row['cwd'], row['agent']
@@ -203,7 +219,7 @@ def list_sessions(hours=72, limit=40):
             row['title'] = _text(names[sid])[:80] or row['title']
         row['cwd_exists'] = bool(cwd and Path(cwd).is_dir())
         row['terminal'] = running.get(sid)
-        row['running'] = bool(row['terminal'])
+        row['running'] = bool(row['terminal']) or sid.lower() in live_args
         helper = by_id.get(sid)
         row['helper'] = {k: helper.get(k) for k in ('name', 'parent', 'task')} if helper else None
         row['resume'] = {'argv': ['claude', '--resume', sid] if agent == 'claude' else ['codex', 'resume', sid], 'folder': cwd}
