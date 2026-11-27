@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Agent Manager",
+  "overlay": { "kind": "dialog", "width": 0.86, "height": 0.86 },
+  "palette": [
+    { "title": "Agent Manager", "command": "mod.open", "args": { "name": "agent-manager" }, "words": "mcp skills hooks agents claude codex config" },
+    { "title": "Agent Manager in a tab", "command": "tab.new", "args": { "name": "Agents", "mod": "agent-manager" }, "words": "mcp skills hooks claude codex" }
+  ]
+}
