@@ -10,7 +10,7 @@
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 MODS_DIR="$HOME/.config/herdr-app/mods"
-MODS="agent-manager agent-active"
+MODS="agent-manager agent-active agent-sessions"
 status=0
 linked=""
 

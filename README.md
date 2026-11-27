@@ -10,6 +10,7 @@ Agent Manager is a [Herdr](https://herdr.dev) mod with two parts:
 
 - **Agent Manager** (`mods/agent-manager`): a dialog that keeps one registry of agent settings and applies it to Claude Code and Codex at the Global, Profile, Project, Worktree and Session scopes. It shows what is applied, what is pending and what conflicts, and it never edits an agent's config without a preview.
 - **Active config** (`mods/agent-active`): a sidebar block that shows what is on for the project of the focused terminal. Clicking a row opens Agent Manager on that item.
+- **Recent sessions** (`mods/agent-sessions`): command palette → "Resume a closed session". Lists Claude Code and Codex sessions from the last 7 days whose terminal is gone (closed by accident or not) and brings one back with `claude --resume <id>` / `codex resume <id>` in its folder, with its full context. Helpers started with [herdr-delegate](https://github.com/yuriti/herdr-delegate) that died with it come back too, each in its own tab (`hc-delegate revive`). Read-only until you press Resume. Contract: [docs/sessions-contract.md](docs/sessions-contract.md).
 
 The mod recipe for the Herdr gallery is in [RECIPE.md](RECIPE.md). The detailed documentation (architecture, safety rules, per-agent support table, limitations) is in [mods/agent-manager/README.md](mods/agent-manager/README.md).
 
