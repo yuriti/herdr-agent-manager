@@ -47,6 +47,7 @@ def _text(value):
         value = ' '.join(x.get('text', '') for x in value if isinstance(x, dict) and x.get('type') in ('text', 'input_text'))
     if not isinstance(value, str):
         return ''
+    value = re.sub(r'<hc\b[^>]*>(.*?)</hc\s*>', r' \1 ', value, flags=re.I | re.S)   # hc send messages are real prompts
     value = re.sub(r'<system-reminder\b[^>]*>.*?</system-reminder\s*>', ' ', value, flags=re.I | re.S)
     value = re.sub(r'<(?:local-command-caveat|local-command-stdout|command-name|command-message|command-args|environment_context|instructions|user_instructions)\b[^>]*>.*?</[^>]+>', ' ', value, flags=re.I | re.S)
     value = ' '.join(value.split())
@@ -150,25 +151,44 @@ def _argv_sessions():
     return found
 
 
+CACHE_VERSION = 2   # bump when _parse changes, so cached rows are parsed again
+
+
+def _same(value, sid):
+    """A journal session reference ("<id>", "claude:<id>", "codex:<id prefix>") names session sid."""
+    if not isinstance(value, str) or not value or not sid:
+        return False
+    ref = value.split(':', 1)[1] if value.split(':', 1)[0] in ('claude', 'codex') and ':' in value else value
+    return bool(ref) and sid.lower().startswith(ref.lower())
+
+
 def _journal():
+    """One row per helper session: its "started" line merged with its final line."""
     path = Path(os.environ.get('HC_DELEGATE_HOME') or Path.home() / '.config/herdr-delegate') / 'costs.jsonl'
+    merged = {}
     try:
         with path.open() as f:
-            rows = []
             for line in f:
                 try:
                     row = json.loads(line)
-                    if isinstance(row, dict):
-                        session = row.get('session')
-                        if isinstance(session, dict):
-                            row['session'] = session.get('session')
-                        if isinstance(row.get('session'), str) and row['session']:
-                            rows.append(row)
                 except ValueError:
                     continue
-            return rows
+                if not isinstance(row, dict):
+                    continue
+                session = row.get('session')
+                ref = None
+                if isinstance(session, dict):
+                    ref = session.get('session') or session.get('prefix')
+                elif isinstance(session, str):
+                    ref = session
+                if not ref:
+                    continue
+                key = (row.get('name'), ref)
+                final = row.get('event') != 'started' or merged.get(key, {}).get('final', False)
+                merged[key] = {**merged.get(key, {}), **{k: v for k, v in row.items() if v is not None}, 'session': ref, 'final': final}
     except OSError:
         return []
+    return list(merged.values())
 
 
 def _names():
@@ -198,7 +218,7 @@ def list_sessions(hours=72, limit=40):
                 if st.st_mtime < cutoff:
                     continue
                 key = str(path)
-                signature = [st.st_mtime_ns, st.st_size]
+                signature = [CACHE_VERSION, st.st_mtime_ns, st.st_size]
                 entry = cache.get(key)
                 if not isinstance(entry, dict) or entry.get('signature') != signature:
                     entry = {'signature': signature, 'data': _parse(path, agent)}
@@ -212,6 +232,10 @@ def list_sessions(hours=72, limit=40):
     except OSError:
         pass
     names, running, journal, live_args = _names(), _running(), _journal(), _argv_sessions()
+    for entry in journal:   # Codex helpers are journalled by an id prefix: use the full id when we know it
+        full = next((x['id'] for x in sessions if _same(entry['session'], x['id'])), None)
+        if full:
+            entry['session'] = full
     by_id = {r['session']: r for r in journal}
     for row in sessions:
         sid, cwd, agent = row['id'], row['cwd'], row['agent']
@@ -232,12 +256,14 @@ def list_sessions(hours=72, limit=40):
             child = session_map.get(entry['session'])
             if entry['session'] == parent['id']:
                 continue
-            matched = entry.get('parent_session') == parent['id'] if entry.get('parent_session') else bool(parent['terminal'] and entry.get('parent') == parent['terminal'])
+            matched = _same(entry.get('parent_session'), parent['id']) if entry.get('parent_session') else bool(parent['terminal'] and entry.get('parent') == parent['terminal'])
             if not matched:
                 continue
             nested.add(entry['session'])
-            ended = entry.get('ended_at') or entry.get('ended') or entry.get('end') or entry.get('ts')
+            ended = entry.get('end_ts') or entry.get('ended_at') or (entry.get('ts') if entry.get('final') else None)
             ended = _timestamp(ended) if isinstance(ended, str) else ended
+            if not isinstance(ended, (int, float)) and child:   # no final line: it died silently
+                ended = child.get('last_ts')
             if isinstance(ended, (int, float)) and abs(ended - parent['last_ts']) <= 120:
                 if not child:
                     model = entry.get('model') or ''
