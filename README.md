@@ -17,7 +17,9 @@ The footer strip under each agent terminal (tokens, context, push-to-talk) is a 
 
 ## Screenshot
 
-<!-- TODO: add preview.png at the repository root -->
+![Agent Manager in demo mode](preview.png)
+
+Shown in demo mode (`"props": {"demo": true}`): made-up data, nothing is read or changed.
 ![Agent Manager screenshot](preview.png)
 
 ## Requirements
