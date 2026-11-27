@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Recent sessions",
+  "overlay": { "kind": "dialog", "width": 0.7, "height": 0.75 },
+  "palette": [
+    { "title": "Resume a closed session", "command": "mod.open", "args": { "name": "agent-sessions" }, "words": "resume restore reopen closed lost session claude codex history recent" }
+  ]
+}
