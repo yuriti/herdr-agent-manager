@@ -57,7 +57,7 @@ function find(node, id) {
 // The sidebar's rail goes by its width (as in the built-in Agents block).
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 const SIDEBAR_LIMIT = 15;
-const SIDEBAR_HOURS = 48;   // older closed sessions stay in the full list (clock icon)
+const SIDEBAR_HOURS = 24;   // older closed sessions stay in the full list (clock icon)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function demoSessions() {
@@ -237,7 +237,7 @@ export default class AgentSessions extends View {
         .child(div().id("rs-all").flex_none().text_color(t.dim).hover((st) => st.text_color(t.foreground)).tooltip("All recent sessions (7 days)")
           .on_click(() => openOverlay({ mod: "agent-sessions", kind: "dialog", width: 0.7, height: 0.75 })).child(svg("mods/workspace-chrome/clock.svg").size(13))))
       .when(this.error != null, (el) => el.child(div().px(16).text_size(11.5).text_color(t.blocked).child(this.error)))
-      .when(this.sessions != null && shown.length === 0 && this.error == null, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No closed sessions in the last 2 days.")))
+      .when(this.sessions != null && shown.length === 0 && this.error == null, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No closed sessions in the last 24 hours.")))
       .child(v_flex().id("rs-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().mode("always").children(shown.map(row)));
   }
 
