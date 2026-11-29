@@ -3,9 +3,9 @@
 // `codex resume <id>` in the same folder continue with the full context.
 // Data: amctl sessions (Agent Manager core, docs/sessions-contract.md). Helpers come back through
 // `hc-delegate revive` (herdr-delegate), each in its own tab like before.
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { appHome, closeOverlay, exec, home, notify, panes, props, run, theme } from "herdr";
+import { appHome, checking, closeOverlay, exec, home, layout, notify, openOverlay, panes, props, run, terminals, theme, window } from "herdr";
 
 const PYTHONS = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "python3"];
 const AGENT = { claude: "Claude Code", codex: "Codex" };
@@ -41,6 +41,22 @@ function ago(ts) {
   const h = Math.round(m / 60);
   return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
 }
+// Short age for the sidebar: "5m", "3h", "2d".
+function agoShort(ts) {
+  const m = Math.max(0, Math.round((Date.now() / 1000 - ts) / 60));
+  if (m < 60) return `${Math.max(1, m)}m`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
+}
+function find(node, id) {
+  if (!node) return null;
+  if (node.id === id) return node;
+  for (const child of node.children ?? []) { const f = find(child, id); if (f) return f; }
+  return null;
+}
+// The sidebar's rail goes by its width (as in the built-in Agents block).
+const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+const SIDEBAR_LIMIT = 15;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function demoSessions() {
@@ -65,11 +81,29 @@ export default class AgentSessions extends View {
     this.showRunning = false;
     this.showHelpers = false;   // helper sessions on their own (accepted and removed ones)
     this.busy = {};            // id -> "Resuming…"
+    // Sidebar block (`"props": {"sidebar": true}` in a layout): closed sessions under Agents, click to resume.
+    this.sidebar = Boolean(props()?.sidebar ?? _props?.sidebar);
+    this.hidden = new Set();   // sidebar: ids the person dismissed
+    try { this.hidden = new Set(JSON.parse(localStorage.getItem("hidden") || "[]")); } catch {}
+    this.hovered = null;       // sidebar: row under the pointer
+    this.terms = null;         // sidebar: live terminal addresses, to reload when one closes
+    this.loading = false;
+    if (checking()) return;
     this.load(cx);
+    if (this.sidebar) cx.timer.every(20000, (cx) => { if (window()?.visible) this.load(cx); });
+  }
+
+  hide(id) {
+    this.hidden.add(id);
+    // Keep only ids still listed, so the stored set does not grow forever.
+    const listed = new Set((this.sessions ?? []).map((s) => s.id));
+    try { localStorage.setItem("hidden", JSON.stringify([...this.hidden].filter((x) => listed.has(x)))); } catch {}
   }
 
   load(cx) {
     if (this.demo) { this.sessions = demoSessions(); cx.notify(); return; }
+    if (this.loading) return;
+    this.loading = true;
     cx.spawn(async (cx) => {
       try {
         this.sessions = (await amctl(["sessions", "--hours", "168", "--limit", "60"])).sessions ?? [];
@@ -77,6 +111,7 @@ export default class AgentSessions extends View {
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
+      this.loading = false;
       cx.notify();
     });
   }
@@ -158,7 +193,53 @@ export default class AgentSessions extends View {
       })));
   }
 
+  // Sidebar block: closed sessions (no helpers, folder still there), newest first; click resumes.
+  renderSidebar(cx) {
+    const t = theme();
+    if (narrow()) return div().size_full().bg(t.chrome).border_t(1).border_color(t.border);
+    // A terminal closed or opened: reload now, so a just-closed session shows up at once.
+    const terms = terminals().map((x) => x.address).sort().join(" ");
+    if (this.terms !== null && terms !== this.terms && !this.demo) this.load(cx);
+    this.terms = terms;
+    const shown = (this.sessions ?? []).filter((s) => !s.running && !s.helper && s.cwd_exists !== false && !this.hidden.has(s.id)).slice(0, SIDEBAR_LIMIT);
+    const row = (s) => {
+      const busy = this.busy[s.id];
+      const helpers = s.helpers ?? [];
+      const tip = [s.title || s.first_prompt || s.id, `${AGENT[s.agent] ?? s.agent} · ${tilde(s.cwd)}`, `${ago(s.last_ts)} · ${s.messages ?? 0} messages`,
+        ...(helpers.length ? [`With ${helpers.length} helper${helpers.length > 1 ? "s" : ""}: ${helpers.map((h) => h.name).join(", ")}`] : []),
+        "Click to resume in a new tab"].join("\n");
+      const over = this.hovered === s.id;
+      return h_flex().id(`rs-${s.id}`).px(8).h(30).flex_none().rounded(8).items_center().gap(8)
+        .when(!busy, (el) => el.cursor_pointer().hover((st) => st.bg(t.hover)).on_click((_e, cx) => this.resume(cx, s)))
+        .on_hover((on, cx) => {
+          if (on) this.hovered = s.id;
+          else if (this.hovered === s.id) this.hovered = null;
+          cx.notify();
+        })
+        .tooltip(tip)
+        .child(div().size(6).rounded(3).flex_none().bg(s.agent === "codex" ? t.ansi4 : t.accent))
+        .child(div().flex_1().min_w(0).truncate().text_color(busy ? t.dim : t.foreground).child(s.title || s.first_prompt || s.id))
+        .when(helpers.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${helpers.length}`)))
+        .when(Boolean(busy), (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.dim).spin(900)))
+        .when(!busy && !over, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(agoShort(s.last_ts))))
+        .when(!busy && over, (el) => el.child(div().id(`rs-x-${s.id}`).flex_none().text_color(t.dim).hover((st) => st.text_color(t.foreground))
+          .tooltip("Hide from this list").on_click((_e, cx) => { cx.stop_propagation(); this.hide(s.id); cx.notify(); })
+          .child(svg("mods/workspace-chrome/x.svg").size(11))));
+    };
+    return v_flex().size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(13)
+      .child(h_flex().px(16).h(41).pt(14).pb(5).flex_none().items_center().gap(6)
+        .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Recently closed"))
+        .child(div().flex_1())
+        .when(this.loading, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.dim).spin(900)))
+        .child(div().id("rs-all").flex_none().text_color(t.dim).hover((st) => st.text_color(t.foreground)).tooltip("All recent sessions (7 days)")
+          .on_click(() => openOverlay({ mod: "agent-sessions", kind: "dialog", width: 0.7, height: 0.75 })).child(svg("mods/workspace-chrome/clock.svg").size(13))))
+      .when(this.error != null, (el) => el.child(div().px(16).text_size(11.5).text_color(t.blocked).child(this.error)))
+      .when(this.sessions != null && shown.length === 0 && this.error == null, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No closed sessions.")))
+      .child(v_flex().id("rs-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().mode("always").children(shown.map(row)));
+  }
+
   render(cx) {
+    if (this.sidebar) return this.renderSidebar(cx);
     const t = theme();
     const all = this.sessions ?? [];
     const shown = all.filter((s) => (this.showRunning || !s.running) && (this.showHelpers || !s.helper));
