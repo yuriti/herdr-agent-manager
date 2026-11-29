@@ -137,12 +137,13 @@ export default class AgentSessions extends View {
         const opened = await tool("herdr-app", ["do", "tab.new", JSON.stringify({ argv: s.resume.argv, folder: s.cwd, name: (s.title || AGENT[s.agent]).slice(0, 40) })], 15000);
         let tab = null;
         try { tab = JSON.parse(opened.stdout); } catch {}
-        if (opened.code !== 0 || !tab?.pane) throw new Error(opened.stderr.trim() || "Could not open a tab");
+        // `herdr-app do tab.new` prints {space, tab, terminal} (older builds: pane), or {error} and exits 1.
+        if (opened.code !== 0 || tab?.error || !(tab?.terminal || tab?.pane)) throw new Error(tab?.error || opened.stderr.trim() || "Could not open a tab");
         const helpers = (s.helpers ?? []).filter((h) => h.cwd_exists !== false);
         if (helpers.length) {
           this.busy[s.id] = `Bringing back ${helpers.length} helper${helpers.length > 1 ? "s" : ""}…`;
           cx.notify();
-          const parent = await this.terminalOf(tab.pane);
+          const parent = tab.terminal ?? await this.terminalOf(tab.pane);
           if (!parent) throw new Error("The resumed session has no terminal yet; helpers were not brought back");
           for (const h of helpers) {
             const r = await tool("hc-delegate", ["revive", h.name, "--session", h.id, "--parent", parent], 30000);
