@@ -3,7 +3,7 @@
 // `codex resume <id>` in the same folder continue with the full context.
 // Data: amctl sessions (Agent Manager core, docs/sessions-contract.md). Helpers come back through
 // `hc-delegate revive` (herdr-delegate), each in its own tab like before.
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, home, layout, notify, openOverlay, panes, props, run, terminals, theme, window } from "herdr";
 
@@ -57,6 +57,7 @@ function find(node, id) {
 // The sidebar's rail goes by its width (as in the built-in Agents block).
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 const SIDEBAR_LIMIT = 15;
+const SIDEBAR_HOURS = 48;   // older closed sessions stay in the full list (clock icon)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function demoSessions() {
@@ -201,7 +202,8 @@ export default class AgentSessions extends View {
     const terms = terminals().map((x) => x.address).sort().join(" ");
     if (this.terms !== null && terms !== this.terms && !this.demo) this.load(cx);
     this.terms = terms;
-    const shown = (this.sessions ?? []).filter((s) => !s.running && !s.helper && s.cwd_exists !== false && !this.hidden.has(s.id)).slice(0, SIDEBAR_LIMIT);
+    const since = Date.now() / 1000 - SIDEBAR_HOURS * 3600;
+    const shown = (this.sessions ?? []).filter((s) => !s.running && !s.helper && s.cwd_exists !== false && !this.hidden.has(s.id) && s.last_ts >= since).slice(0, SIDEBAR_LIMIT);
     const row = (s) => {
       const busy = this.busy[s.id];
       const helpers = s.helpers ?? [];
@@ -217,8 +219,9 @@ export default class AgentSessions extends View {
           cx.notify();
         })
         .tooltip(tip)
-        .child(div().size(6).rounded(3).flex_none().bg(s.agent === "codex" ? t.ansi4 : t.accent))
-        .child(div().flex_1().min_w(0).truncate().text_color(busy ? t.dim : t.foreground).child(s.title || s.first_prompt || s.id))
+        // The agent's icon from Herdr's program table (~/.config/herdr-app/icons), like the Agents block.
+        .child(image(`icons/${s.agent}.svg`).w(14).h(14).flex_none())
+        .child(div().flex_1().min_w(0).truncate().text_color(over && !busy ? t.foreground : t.muted).child(s.title || s.first_prompt || s.id))
         .when(helpers.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${helpers.length}`)))
         .when(Boolean(busy), (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.dim).spin(900)))
         .when(!busy && !over, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(agoShort(s.last_ts))))
@@ -234,7 +237,7 @@ export default class AgentSessions extends View {
         .child(div().id("rs-all").flex_none().text_color(t.dim).hover((st) => st.text_color(t.foreground)).tooltip("All recent sessions (7 days)")
           .on_click(() => openOverlay({ mod: "agent-sessions", kind: "dialog", width: 0.7, height: 0.75 })).child(svg("mods/workspace-chrome/clock.svg").size(13))))
       .when(this.error != null, (el) => el.child(div().px(16).text_size(11.5).text_color(t.blocked).child(this.error)))
-      .when(this.sessions != null && shown.length === 0 && this.error == null, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No closed sessions.")))
+      .when(this.sessions != null && shown.length === 0 && this.error == null, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No closed sessions in the last 2 days.")))
       .child(v_flex().id("rs-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().mode("always").children(shown.map(row)));
   }
 
